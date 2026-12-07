@@ -4,12 +4,12 @@ import React from "react";
 function App() {
     return (
         <div style={{ padding: "25px", fontFamily: "Arial" }}>
-            <h1>My AI Software Factory</h1>
+            <h2>My AI Software Factory</h2>
 
             <p>Welcome to your AI development platform.</p>
 
             <div>
-                <h3>Project Overview</h3>
+                <h1>Project Overview</h1>
                 <p>GitHub Integration: Pending</p>
                 <p>AI Code Analysis: Pending</p>
                 <p>React Build: Pending</p>
