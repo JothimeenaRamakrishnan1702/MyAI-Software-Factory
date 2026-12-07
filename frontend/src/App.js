@@ -9,7 +9,7 @@ function App() {
             <p>Welcome to your AI development platform.</p>
 
             <div>
-                <h1>Project Overview</h1>
+                <h2>Project Overview</h2>
                 <p>GitHub Integration: Pending</p>
                 <p>AI Code Analysis: Pending</p>
                 <p>React Build: Pending</p>
