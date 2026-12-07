@@ -1,20 +1,384 @@
+
+# ==================================================
+# AI FACTORY - BUILD AND VALIDATE
+# Frontend React + Backend C# ASP.NET MVC / Web API
+# ==================================================
+
 name: AI Factory - Build and Validate
 
-# Some steps...
-
-# END OF WORKFLOW
+# --------------------------------------------------
+# 1. WORKFLOW TRIGGERS
+# --------------------------------------------------
 
 on:
   push:
     branches:
       - main
+      - develop
+      - "feature/**"
+
+  pull_request:
+    branches:
+      - main
+      - develop
+
+  workflow_dispatch:
+
+# --------------------------------------------------
+# 2. PERMISSIONS
+# --------------------------------------------------
 
 permissions:
   contents: read
 
+# --------------------------------------------------
+# 3. CONCURRENCY
+# --------------------------------------------------
+
 concurrency:
-  ...
+  group: factory-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# --------------------------------------------------
+# 4. BUILD JOB
+# --------------------------------------------------
 
 jobs:
+
   build:
-    ...
+
+    name: Frontend and Backend Build
+
+    runs-on: windows-latest
+
+    steps:
+
+      # ----------------------------------------------
+      # STEP 1: CHECKOUT SOURCE CODE
+      # ----------------------------------------------
+
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ----------------------------------------------
+      # STEP 2: SETUP NODE JS
+      # ----------------------------------------------
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # ----------------------------------------------
+      # STEP 3: SETUP NUGET
+      # ----------------------------------------------
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2
+
+      # ----------------------------------------------
+      # STEP 4: SETUP MSBUILD
+      # ----------------------------------------------
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      # ----------------------------------------------
+      # STEP 5: REACT INSTALL AND BUILD
+      # ----------------------------------------------
+
+      - name: React Install and Build
+        id: react_build
+        working-directory: frontend
+        shell: pwsh
+        run: |
+
+          Write-Host "================================"
+          Write-Host "Installing React dependencies..."
+          Write-Host "================================"
+
+          # Synchronize package.json and package-lock.json.
+          # This fixes the current TypeScript lock mismatch.
+
+          npm install --no-audit --no-fund
+
+          if ($LASTEXITCODE -ne 0) {
+              Write-Error "React dependency installation failed."
+              exit 1
+          }
+
+          Write-Host "React dependencies installed successfully."
+
+          # Verify react-scripts
+
+          if (-not (Test-Path "node_modules/.bin/react-scripts.cmd")) {
+              Write-Error "react-scripts is missing."
+              exit 1
+          }
+
+          Write-Host "react-scripts verified successfully."
+
+          # Build React application
+
+          Write-Host "================================"
+          Write-Host "Building React application..."
+          Write-Host "================================"
+
+          npm run build
+
+          if ($LASTEXITCODE -ne 0) {
+              Write-Error "React build failed."
+              exit 1
+          }
+
+          Write-Host "React build completed successfully."
+
+      # ----------------------------------------------
+      # STEP 6: FIND BACKEND SOLUTION
+      # ----------------------------------------------
+
+      - name: Find Backend Solution
+        id: backend_solution
+        shell: pwsh
+        run: |
+
+          $backendPath = "backend/AIFactoryAPI"
+
+          Write-Host "Searching backend solution..."
+          Write-Host "Backend Path: $backendPath"
+
+          if (-not (Test-Path $backendPath)) {
+              Write-Error "Backend folder not found."
+              exit 1
+          }
+
+          $solution = Get-ChildItem `
+              -Path $backendPath `
+              -Filter "*.sln" `
+              -Recurse |
+              Select-Object -First 1
+
+          if (-not $solution) {
+              Write-Error "No .sln file found in backend/AIFactoryAPI"
+              exit 1
+          }
+
+          Write-Host "Solution Found: $($solution.FullName)"
+
+          "solution=$($solution.FullName)" >> $env:GITHUB_OUTPUT
+
+      # ----------------------------------------------
+      # STEP 7: RESTORE C# PACKAGES
+      # ----------------------------------------------
+
+      - name: Restore C# Packages
+        id: backend_restore
+        shell: pwsh
+        run: |
+
+          $solution = "${{ steps.backend_solution.outputs.solution }}"
+
+          Write-Host "Restoring NuGet packages..."
+
+          nuget restore "$solution"
+
+          if ($LASTEXITCODE -ne 0) {
+              Write-Error "NuGet restore failed."
+              exit 1
+          }
+
+          Write-Host "NuGet restore completed successfully."
+
+      # ----------------------------------------------
+      # STEP 8: BUILD C# SOLUTION
+      # ----------------------------------------------
+
+      - name: Build C# Solution
+        id: backend_build
+        shell: pwsh
+        run: |
+
+          $solution = "${{ steps.backend_solution.outputs.solution }}"
+
+          Write-Host "Building ASP.NET MVC and Web API..."
+
+          msbuild "$solution" `
+              /p:Configuration=Release `
+              /p:Platform="Any CPU" `
+              /p:RestorePackages=false `
+              /m `
+              /verbosity:minimal
+
+          if ($LASTEXITCODE -ne 0) {
+              Write-Error "Backend build failed."
+              exit 1
+          }
+
+          Write-Host "Backend build completed successfully."
+
+      # ----------------------------------------------
+      # STEP 9: UPLOAD BUILD ARTIFACTS
+      # ----------------------------------------------
+
+      - name: Upload Build Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyAI-Factory-Build
+          path: |
+            frontend/build/
+            backend/AIFactoryAPI/**/bin/Release/
+          if-no-files-found: warn
+          retention-days: 7
+
+      # ----------------------------------------------
+      # STEP 10: SEND RESULTS TO AI FACTORY API
+      # ----------------------------------------------
+
+      - name: Send Build Results to AI Factory API
+        if: always()
+
+        env:
+          FACTORY_API_URL: ${{ secrets.FACTORY_API_URL }}
+          FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
+
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          EVENT_NAME: ${{ github.event_name }}
+
+          RUN_ID: ${{ github.run_id }}
+          SERVER_URL: ${{ github.server_url }}
+
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+
+        shell: pwsh
+
+        run: |
+
+          # ------------------------------------------
+          # CHECK API CONFIGURATION
+          # ------------------------------------------
+
+          if ([string]::IsNullOrWhiteSpace($env:FACTORY_API_URL) -or
+              [string]::IsNullOrWhiteSpace($env:FACTORY_API_KEY)) {
+
+              Write-Host "Factory API secrets not configured."
+              Write-Host "Skipping AI Factory API notification."
+
+              exit 0
+          }
+
+          # ------------------------------------------
+          # GET BUILD STATUSES
+          # ------------------------------------------
+
+          $frontendStatus = "${{ steps.react_build.outcome }}"
+
+          $restoreStatus = "${{ steps.backend_restore.outcome }}"
+
+          $backendStatus = "${{ steps.backend_build.outcome }}"
+
+          $overallStatus = "success"
+
+          if ($frontendStatus -ne "success" -or
+              $restoreStatus -ne "success" -or
+              $backendStatus -ne "success") {
+
+              $overallStatus = "failure"
+          }
+
+          # ------------------------------------------
+          # GET CHANGED FILES
+          # ------------------------------------------
+
+          if ($env:BASE_SHA -and
+              $env:BASE_SHA -notmatch '^0+$') {
+
+              $changedFiles = @(
+                  git diff --name-only `
+                      $env:BASE_SHA `
+                      $env:COMMIT_SHA
+              )
+          }
+          else {
+
+              $changedFiles = @(
+                  git ls-tree -r --name-only HEAD
+              )
+          }
+
+          # ------------------------------------------
+          # PREPARE BUILD RESULT PAYLOAD
+          # ------------------------------------------
+
+          $payload = @{
+
+              repository = $env:REPOSITORY
+
+              branch = $env:BRANCH
+
+              workflowRunId = [long]$env:RUN_ID
+
+              commitSha = $env:COMMIT_SHA
+
+              commitMessage = $env:COMMIT_MESSAGE
+
+              actor = $env:ACTOR
+
+              eventName = $env:EVENT_NAME
+
+              frontendStatus = $frontendStatus
+
+              backendStatus = $backendStatus
+
+              backendRestoreStatus = $restoreStatus
+
+              overallStatus = $overallStatus
+
+              changedFiles = $changedFiles
+
+              workflowRunUrl = "$env:SERVER_URL/$env:REPOSITORY/actions/runs/$env:RUN_ID"
+          }
+
+          $body = $payload | ConvertTo-Json -Depth 10
+
+          # ------------------------------------------
+          # SEND BUILD RESULTS TO AI FACTORY
+          # ------------------------------------------
+
+          try {
+
+              $apiUrl = "$($env:FACTORY_API_URL.TrimEnd('/'))/api/buildruns"
+
+              Write-Host "Sending build results to AI Factory API..."
+
+              Invoke-RestMethod `
+                  -Uri $apiUrl `
+                  -Method Post `
+                  -Headers @{
+                      "X-Factory-Key" = $env:FACTORY_API_KEY
+                  } `
+                  -ContentType "application/json" `
+                  -Body $body `
+                  -ErrorAction Stop
+
+              Write-Host "Build result sent successfully."
+
+          }
+          catch {
+
+              Write-Warning "Could not send build result: $_"
+
+          }
+
+# ==================================================
+# END OF AI FACTORY WORKFLOW
+# ==================================================
