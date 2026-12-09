@@ -137,6 +137,7 @@ jobs:
 
           Write-Host "React build completed successfully."
 
+      
       # ----------------------------------------------
       # STEP 6: FIND BACKEND SOLUTION
       # ----------------------------------------------
@@ -145,18 +146,14 @@ jobs:
         id: backend_solution
         shell: pwsh
         run: |
-
-        $backendPath = Join-Path $env:GITHUB_WORKSPACE "backend/AIFactoryAPI"
-
+          $backendPath = Join-Path $env:GITHUB_WORKSPACE "backend/AIFactoryAPI"
 
           Write-Host "GitHub Workspace: $env:GITHUB_WORKSPACE"
           Write-Host "Backend Path: $backendPath"
           Write-Host "Searching backend solution..."
-          Write-Host "Backend Path: $backendPath"
 
           if (-not (Test-Path $backendPath)) {
-              Write-Error "Backend folder not found :$backendPath"
-              exit 1
+              throw "Backend folder not found: $backendPath"
           }
 
           $solution = Get-ChildItem `
@@ -166,8 +163,7 @@ jobs:
               Select-Object -First 1
 
           if (-not $solution) {
-              Write-Error "No .sln file found"
-              exit 1
+              throw "No .sln file found."
           }
 
           Write-Host "Solution Found: $($solution.FullName)"
