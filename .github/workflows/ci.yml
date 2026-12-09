@@ -141,34 +141,39 @@ jobs:
       # STEP 6: FIND BACKEND SOLUTION
       # ----------------------------------------------
 
-    - name: Find Backend Solution
-      id: backend_solution
-      shell: pwsh
-      run: |
+      - name: Find Backend Solution
+        id: backend_solution
+        shell: pwsh
+        run: |
 
         $backendPath = Join-Path $env:GITHUB_WORKSPACE "backend/AIFactoryAPI"
 
-        Write-Host "GitHub Workspace: $env:GITHUB_WORKSPACE"
-        Write-Host "Backend Path: $backendPath"
 
-        if (-not (Test-Path $backendPath)) {
-            throw "Backend folder not found: $backendPath"
-        }
+          Write-Host "GitHub Workspace: $env:GITHUB_WORKSPACE"
+          Write-Host "Backend Path: $backendPath"
+          Write-Host "Searching backend solution..."
+          Write-Host "Backend Path: $backendPath"
 
-        $solution = Get-ChildItem `
-            -Path $backendPath `
-            -Filter "*.sln" `
-            -Recurse |
-            Select-Object -First 1
+          if (-not (Test-Path $backendPath)) {
+              Write-Error "Backend folder not found :$backendPath"
+              exit 1
+          }
 
-        if (-not $solution) {
-            throw "No .sln file found."
-        }
+          $solution = Get-ChildItem `
+              -Path $backendPath `
+              -Filter "*.sln" `
+              -Recurse |
+              Select-Object -First 1
 
-        Write-Host "Solution Found: $($solution.FullName)"
+          if (-not $solution) {
+              Write-Error "No .sln file found"
+              exit 1
+          }
 
-        "solution=$($solution.FullName)" >> $env:GITHUB_OUTPUT
-    
+          Write-Host "Solution Found: $($solution.FullName)"
+
+          "solution=$($solution.FullName)" >> $env:GITHUB_OUTPUT
+
       # ----------------------------------------------
       # STEP 7: RESTORE C# PACKAGES
       # ----------------------------------------------
