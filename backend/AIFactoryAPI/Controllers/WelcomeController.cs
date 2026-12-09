@@ -24,7 +24,7 @@ namespace AIFactoryAPI.Controllers
             return Ok(new
             {
                 Status = "Success",
-                Application = "My AI Factory API"
+                Application = "My AI Factory API Test"
             });
         }
 
